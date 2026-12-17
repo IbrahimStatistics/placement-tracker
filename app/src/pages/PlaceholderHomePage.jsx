@@ -31,48 +31,24 @@ export default function PlaceholderHomePage() {
     };
   }, []);
 
+  const statusClassName =
+    metaStatus.state === 'error' ? 'status-banner status-banner--error' : 'status-banner';
+
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 'var(--space-5)',
-      }}
-    >
+    <main className="page-shell">
       <motion.section
+        className="surface-card"
         initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-        style={{
-          maxWidth: '520px',
-          width: '100%',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-lg)',
-          padding: 'var(--space-6)',
-        }}
       >
-        <h1 style={{ margin: '0 0 var(--space-2)', fontSize: '20px', fontWeight: 600 }}>
-          College Placement Tracker
-        </h1>
-        <p style={{ margin: '0 0 var(--space-4)', color: 'var(--text-secondary)' }}>
+        <h1 className="page-title">College Placement Tracker</h1>
+        <p className="page-subtitle">
           Frontend foundation active. Public placement screens (Overview, Students, and Companies)
           arrive in Phase 3.
         </p>
 
-        <div
-          role="status"
-          style={{
-            padding: 'var(--space-3)',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border-subtle)',
-            fontFamily: 'var(--font-mono)',
-            fontSize: '12px',
-            color: metaStatus.state === 'error' ? 'var(--error)' : 'var(--text-secondary)',
-          }}
-        >
+        <div role="status" className={statusClassName}>
           {metaStatus.state === 'loading' ? 'Checking /api/meta...' : null}
           {metaStatus.state === 'error' ? `API check failed: ${metaStatus.error}` : null}
           {metaStatus.state === 'ready'

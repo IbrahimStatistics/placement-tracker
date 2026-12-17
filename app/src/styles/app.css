@@ -1,0 +1,66 @@
+/* Shared layout and surface primitives built atop CSS custom properties in tokens.css. */
+
+.page-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+}
+
+.surface-card {
+  max-width: 520px;
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+}
+
+.surface-card--narrow {
+  max-width: 480px;
+}
+
+.page-title {
+  margin: 0 0 var(--space-2);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.page-title--sm {
+  font-size: 18px;
+}
+
+.page-subtitle {
+  margin: 0 0 var(--space-4);
+  color: var(--text-secondary);
+}
+
+.page-subtitle--tight {
+  margin-bottom: 0;
+}
+
+.status-banner {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.status-banner--error {
+  color: var(--error);
+}
+
+.back-link {
+  display: inline-block;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}

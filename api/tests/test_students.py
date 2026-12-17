@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import select
+
 from app.models.placement import Placement
+from app.services.student_identity import build_student_key, normalize_student_name, student_key_sql
 
 
 def _seed_grouping_fixture(db_session):
@@ -293,3 +296,82 @@ def test_student_detail_endpoint(db_session, make_client):
 
     # 6. Legacy path-parameter route is no longer mounted
     assert client.get("/api/students/enr:00119051723").status_code == 404
+
+
+def test_ascii_whitespace_identity_python_sql_equivalence(db_session):
+    """Verify Python and PostgreSQL btrim produce identical fallback student keys."""
+    cases = [
+        ("John Doe", "john doe"),
+        (" John Doe ", "john doe"),
+        ("John Doe\t", "john doe"),
+        ("\nJohn Doe\n", "john doe"),
+        ("\t John Doe \n", "john doe"),
+        ("\r\f\vJohn Doe\v\f\r", "john doe"),
+    ]
+    for raw_name, expected_norm in cases:
+        assert normalize_student_name(raw_name) == expected_norm
+        expected_key = f"name:{expected_norm}"
+        assert build_student_key(None, raw_name) == expected_key
+
+        row = Placement(enrollment_no=None, name=raw_name, company="Acme Co")
+        db_session.add(row)
+        db_session.flush()
+
+        sql_key = db_session.scalar(select(student_key_sql()).where(Placement.id == row.id))
+        assert sql_key == expected_key
+        db_session.rollback()
+
+
+def test_ascii_whitespace_grouping_across_endpoints(db_session, make_client):
+    """Two NULL-enrollment offers differing only by ASCII whitespace group cleanly everywhere."""
+    db_session.add_all(
+        [
+            Placement(
+                enrollment_no=None,
+                name="John Doe\t",
+                branch="AI-ML",
+                batch="2023-27",
+                company="Alpha Corp",
+                role="Developer",
+                post_date=date(2026, 12, 1),
+            ),
+            Placement(
+                enrollment_no=None,
+                name="\t JOHN DOE \n",
+                branch="AI-ML",
+                batch="2023-27",
+                company="Beta Corp",
+                role="Analyst",
+                post_date=date(2026, 12, 10),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    client = make_client(roster_sizes_json='{"2023-27": 10}')
+
+    students_res = client.get("/api/students")
+    assert students_res.status_code == 200
+    students_data = students_res.json()
+    assert students_data["total"] == 1
+    assert students_data["items"][0]["student_key"] == "name:john doe"
+    assert students_data["items"][0]["name"] == "JOHN DOE"
+    assert students_data["items"][0]["total_offers"] == 2
+    assert students_data["items"][0]["company"] == "Beta Corp"
+
+    multi_res = client.get("/api/students?multi_only=true")
+    assert multi_res.status_code == 200
+    assert multi_res.json()["total"] == 1
+
+    stats_res = client.get("/api/stats?batch=2023-27")
+    assert stats_res.status_code == 200
+    assert stats_res.json()["total_offers"] == 2
+    assert stats_res.json()["total_placed_students"] == 1
+    assert stats_res.json()["students_with_multiple_offers"] == 1
+
+    detail_res = client.get("/api/student?key=name%3A%09John%20Doe%0A")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["student_key"] == "name:john doe"
+    assert detail["total_offers"] == 2
+    assert [o["company"] for o in detail["offers"]] == ["Beta Corp", "Alpha Corp"]

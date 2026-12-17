@@ -15,7 +15,13 @@ from app.schemas.placement import (
     StudentsListResponse,
 )
 from app.services.normalization import escape_ilike, normalize_optional_filter
-from app.services.student_identity import build_student_key, parse_student_key, student_key_sql
+from app.services.student_identity import (
+    ASCII_WHITESPACE,
+    build_student_key,
+    normalized_student_name_sql,
+    parse_student_key,
+    student_key_sql,
+)
 
 
 def list_students(
@@ -136,7 +142,7 @@ def list_students(
     total = int(db.scalar(select(func.count()).select_from(representatives_cte)) or 0)
 
     case_insensitive_cols = {
-        "name": func.lower(func.btrim(representatives_cte.c.name)),
+        "name": normalized_student_name_sql(representatives_cte.c.name),
         "branch": func.lower(representatives_cte.c.branch),
         "company": func.lower(representatives_cte.c.company),
         "role": func.lower(representatives_cte.c.role),
@@ -175,7 +181,7 @@ def list_students(
         StudentRow(
             student_key=row.student_key,
             enrollment_no=row.enrollment_no,
-            name=row.name.strip(),
+            name=row.name.strip(ASCII_WHITESPACE),
             branch=row.branch,
             batch=row.batch,
             company=row.company,
@@ -213,7 +219,7 @@ def get_student_detail(db: Session, student_key: str) -> StudentDetailResponse |
         predicate = Placement.enrollment_no == value
     else:
         predicate = (Placement.enrollment_no.is_(None)) & (
-            func.lower(func.btrim(Placement.name)) == value
+            normalized_student_name_sql(Placement.name) == value
         )
 
     rows = db.scalars(
@@ -255,7 +261,7 @@ def get_student_detail(db: Session, student_key: str) -> StudentDetailResponse |
     return StudentDetailResponse(
         student_key=build_student_key(rep.enrollment_no, rep.name),
         enrollment_no=rep.enrollment_no,
-        name=rep.name.strip(),
+        name=rep.name.strip(ASCII_WHITESPACE),
         branch=branch,
         batch=batch,
         total_offers=len(offers),

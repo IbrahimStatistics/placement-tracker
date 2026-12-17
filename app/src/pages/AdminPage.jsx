@@ -4,28 +4,10 @@
  */
 export default function AdminPage() {
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 'var(--space-5)',
-      }}
-    >
-      <section
-        style={{
-          maxWidth: '480px',
-          width: '100%',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-lg)',
-          padding: 'var(--space-6)',
-        }}
-      >
-        <h1 style={{ margin: '0 0 var(--space-2)', fontSize: '18px', fontWeight: 600 }}>
-          Admin Workspace
-        </h1>
-        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+    <main className="page-shell">
+      <section className="surface-card surface-card--narrow">
+        <h1 className="page-title page-title--sm">Admin Workspace</h1>
+        <p className="page-subtitle page-subtitle--tight">
           Empty admin route ready for Execution Checkpoint 2.
         </p>
       </section>
