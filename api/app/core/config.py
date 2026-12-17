@@ -13,6 +13,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _ROOT_DIR = Path(__file__).resolve().parents[3]
 _API_DIR = Path(__file__).resolve().parents[2]
 
+_PLACEHOLDER_ADMIN_KEY = "replace-with-strong-admin-key"
+_PLACEHOLDER_TOKEN_SECRET = "replace-with-at-least-32-character-random-secret"
+
 
 def normalize_postgres_url(url: str) -> str:
     """Normalize postgres/postgresql connection URLs to use the psycopg driver."""
@@ -41,6 +44,10 @@ class Settings(BaseSettings):
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
     roster_sizes_json: str = Field(default="{}")
 
+    admin_key: str = Field(default="")
+    token_secret: str = Field(default="")
+    token_ttl_minutes: int = Field(default=60, ge=1, le=1440)
+
     default_page_size: int = 25
     max_page_size: int = 100
     recent_placements_limit: int = 10
@@ -64,6 +71,20 @@ class Settings(BaseSettings):
                     raise ValueError("Wildcard CORS origin is forbidden in production")
                 if "localhost" in origin or "127.0.0.1" in origin:
                     raise ValueError("Localhost CORS origins are forbidden in production")
+            cleaned_admin_key = self.admin_key.strip()
+            if not cleaned_admin_key or cleaned_admin_key == _PLACEHOLDER_ADMIN_KEY:
+                raise ValueError(
+                    "ADMIN_KEY must be set to a non-placeholder value in production"
+                )
+            cleaned_secret = self.token_secret.strip()
+            if (
+                not cleaned_secret
+                or cleaned_secret == _PLACEHOLDER_TOKEN_SECRET
+                or len(cleaned_secret) < 32
+            ):
+                raise ValueError(
+                    "TOKEN_SECRET must be set to a non-placeholder value of at least 32 characters in production"
+                )
         return self
 
     @property

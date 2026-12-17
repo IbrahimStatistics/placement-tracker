@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
-from app.routers import health, meta, stats, students
+from app.routers import admin, health, meta, stats, students
 
 
 def create_app() -> FastAPI:
@@ -36,6 +36,7 @@ def create_app() -> FastAPI:
     application.include_router(meta.router)
     application.include_router(stats.router)
     application.include_router(students.router)
+    application.include_router(admin.router)
 
     return application
 

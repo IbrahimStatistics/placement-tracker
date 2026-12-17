@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings, normalize_postgres_url
+from app.core.security import reset_login_throttle
 from app.database import Base, create_db_engine, get_db
 from app.main import app
 
@@ -56,12 +57,21 @@ def db_session(test_engine) -> Generator[Session, None, None]:
 def make_client(db_session: Session):
     """Factory fixture producing a FastAPI TestClient with customizable test settings."""
 
-    def _make_client(roster_sizes_json: str = '{"2023-27": 100, "2022-26": 100}') -> TestClient:
+    def _make_client(
+        roster_sizes_json: str = '{"2023-27": 100, "2022-26": 100}',
+        admin_key: str = "test-admin-key",
+        token_secret: str = "test-token-secret-at-least-32-chars",
+        token_ttl_minutes: int = 60,
+    ) -> TestClient:
+        reset_login_throttle()
         test_settings = Settings(
             env="test",
             database_url=get_test_database_url(),
             cors_origins="http://localhost:5173",
             roster_sizes_json=roster_sizes_json,
+            admin_key=admin_key,
+            token_secret=token_secret,
+            token_ttl_minutes=token_ttl_minutes,
         )
 
         def _override_db():

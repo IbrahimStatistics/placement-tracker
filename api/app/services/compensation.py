@@ -82,6 +82,13 @@ def _monthly_to_lpa(raw_num: str, has_k: bool) -> Decimal | None:
     return _quantize_lpa((monthly_inr * _MONTHS_PER_YEAR) / _LAKH)
 
 
+def is_missing_compensation_text(raw: str | None) -> bool:
+    """Return True when raw text is empty or one of parse_compensation's missing placeholders."""
+    if raw is None or not isinstance(raw, str):
+        return True
+    return " ".join(raw.split()).lower() in _MISSING_TOKENS
+
+
 def parse_compensation(raw: str | None) -> tuple[Decimal | None, Decimal | None, CompPeriod]:
     """Parse raw compensation text into ``(comp_min_lpa, comp_max_lpa, comp_period)``.
 

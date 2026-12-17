@@ -50,6 +50,12 @@ class Placement(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
 
     __table_args__ = (
         CheckConstraint("btrim(name) <> ''", name="ck_placements_name_nonempty"),
@@ -83,4 +89,9 @@ class Placement(Base):
         Index("ix_placements_comp_period", "comp_period"),
         Index("ix_placements_batch_branch", "batch", "branch"),
         Index("ix_placements_student_rep", "enrollment_no", post_date.desc(), id.desc()),
+        Index("ix_placements_name", "name"),
+        Index("ix_placements_role", "role"),
+        Index("ix_placements_comp_max_lpa", "comp_max_lpa"),
+        Index("ix_placements_needs_check", "needs_check"),
+        Index("ix_placements_updated_at", "updated_at"),
     )
