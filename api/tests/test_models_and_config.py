@@ -1,0 +1,106 @@
+"""Tests for Placement ORM constraints, leading-zero preservation, and configuration validation."""
+
+from __future__ import annotations
+
+from datetime import date, timezone
+from decimal import Decimal
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
+
+from app.core.config import Settings, normalize_postgres_url
+from app.models.placement import Placement
+
+
+def test_normalize_postgres_url():
+    assert (
+        normalize_postgres_url("postgres://u:p@host/db?sslmode=require")
+        == "postgresql+psycopg://u:p@host/db?sslmode=require"
+    )
+    assert (
+        normalize_postgres_url("postgresql://u:p@host/db")
+        == "postgresql+psycopg://u:p@host/db"
+    )
+
+
+def test_settings_production_cors_validation():
+    with pytest.raises(ValidationError):
+        Settings(env="production", cors_origins="*")
+
+    with pytest.raises(ValidationError):
+        Settings(env="production", cors_origins="http://localhost:5173")
+
+    valid = Settings(env="production", cors_origins="https://placement-tracker.netlify.app/")
+    assert valid.allowed_origins == ["https://placement-tracker.netlify.app"]
+
+
+def test_settings_roster_sizes_validation():
+    settings = Settings(roster_sizes_json='{"2023-27": 240, "2022-26": 220}')
+    assert settings.roster_sizes == {"2023-27": 240, "2022-26": 220}
+
+    with pytest.raises(ValueError):
+        _ = Settings(roster_sizes_json="not-json").roster_sizes
+
+    with pytest.raises(ValueError):
+        _ = Settings(roster_sizes_json='{"2023-27": 0}').roster_sizes
+
+    with pytest.raises(ValueError):
+        _ = Settings(roster_sizes_json='{"2023-27": true}').roster_sizes
+
+
+def test_leading_zeros_and_timezone_aware_created_at(db_session):
+    row = Placement(
+        enrollment_no="00319011922",
+        name="Leading Zero Student",
+        branch="AI-ML",
+        batch="2023-27",
+        company="Acme Systems",
+        role="Software Engineer",
+        expected_compensation=Decimal("6.50"),
+        post_date=date(2026, 12, 1),
+    )
+    db_session.add(row)
+    db_session.commit()
+    db_session.refresh(row)
+
+    assert row.enrollment_no == "00319011922"
+    assert row.created_at.tzinfo is not None
+    assert row.created_at.utcoffset() is not None
+    assert row.created_at.astimezone(timezone.utc).tzinfo == timezone.utc
+
+
+def test_database_check_constraints(db_session):
+    with pytest.raises(IntegrityError):
+        db_session.add(
+            Placement(
+                enrollment_no="00119051723",
+                name="   ",
+                company="Acme",
+            )
+        )
+        db_session.commit()
+    db_session.rollback()
+
+    with pytest.raises(IntegrityError):
+        db_session.add(
+            Placement(
+                enrollment_no="00119051723",
+                name="Valid Student",
+                company="Acme",
+                expected_compensation=Decimal("-1.00"),
+            )
+        )
+        db_session.commit()
+    db_session.rollback()
+
+    with pytest.raises(IntegrityError):
+        db_session.add(
+            Placement(
+                enrollment_no="   ",
+                name="Valid Student",
+                company="Acme",
+            )
+        )
+        db_session.commit()
+    db_session.rollback()
