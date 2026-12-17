@@ -1,13 +1,18 @@
-"""Public grouped students listing endpoint."""
+"""Public grouped students listing and student detail endpoints."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.schemas.placement import SortDirection, SortField, StudentsListResponse
-from app.services.students_service import list_students
+from app.schemas.placement import (
+    SortDirection,
+    SortField,
+    StudentDetailResponse,
+    StudentsListResponse,
+)
+from app.services.students_service import get_student_detail, list_students
 
 router = APIRouter(prefix="/api", tags=["students"])
 
@@ -37,7 +42,7 @@ def read_students(
     ),
     db: Session = Depends(get_db),
 ) -> StudentsListResponse:
-    """Return one row per matching student along with their total offer count."""
+    """Return one row per matching student along with their composite key and total offer count."""
     return list_students(
         db=db,
         limit=limit,
@@ -51,3 +56,19 @@ def read_students(
         direction=dir,
         multi_only=multi_only,
     )
+
+
+@router.get(
+    "/students/{id}",
+    response_model=StudentDetailResponse,
+    summary="Get student profile and complete offer history by composite student key",
+)
+def read_student_detail(
+    id: str = Path(..., description="Composite student key (enr:<enrollment_no> or name:<normalized_name>)"),
+    db: Session = Depends(get_db),
+) -> StudentDetailResponse:
+    """Return a single student and all associated placement offers ordered latest first."""
+    detail = get_student_detail(db=db, student_id=id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Student not found")
+    return detail

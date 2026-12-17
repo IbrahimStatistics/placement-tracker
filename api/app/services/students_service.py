@@ -1,13 +1,21 @@
-"""Service for server-side student grouping, filtering, sorting, and pagination."""
+"""Service for server-side student grouping, filtering, sorting, pagination, and detail lookup."""
 
 from __future__ import annotations
 
-from sqlalchemy import String, case, cast, func, literal, or_, select
+from sqlalchemy import func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.placement import Placement
-from app.schemas.placement import SortDirection, SortField, StudentRow, StudentsListResponse
+from app.schemas.placement import (
+    PlacementOfferItem,
+    SortDirection,
+    SortField,
+    StudentDetailResponse,
+    StudentRow,
+    StudentsListResponse,
+)
 from app.services.normalization import escape_ilike, normalize_optional_filter
+from app.services.student_identity import build_student_key, parse_student_key, student_key_sql
 
 
 def list_students(
@@ -24,19 +32,14 @@ def list_students(
     direction: SortDirection = "desc",
     multi_only: bool = False,
 ) -> StudentsListResponse:
-    """Return one row per student with deterministic representative offer selection."""
+    """Return one row per student using the composite student identity key."""
     clean_q = normalize_optional_filter(q)
     clean_batch = normalize_optional_filter(batch)
     clean_branch = normalize_optional_filter(branch)
     clean_company = normalize_optional_filter(company)
     clean_offer_type = normalize_optional_filter(offer_type)
 
-    # Disjoint student grouping key: canonical enrollment_no when present, or unique row key when null
-    # so rows with missing enrollment numbers are never collapsed into one synthetic student.
-    student_key_expr = case(
-        (Placement.enrollment_no.is_not(None), literal("enr:") + Placement.enrollment_no),
-        else_=literal("id:") + cast(Placement.id, String),
-    )
+    student_key_expr = student_key_sql()
 
     # Compute total offers per student across ALL records before applying offer-level filters.
     total_counts_cte = (
@@ -70,7 +73,7 @@ def list_students(
     if multi_only:
         filters.append(total_counts_cte.c.total_offers > 1)
 
-    # Rank matching offers per student deterministically: latest post_date first, then highest id.
+    # Rank matching offers per composite student_key deterministically: latest post_date, then id.
     rn_expr = (
         func.row_number()
         .over(
@@ -83,13 +86,17 @@ def list_students(
     filtered_ranked_cte = (
         select(
             Placement.id.label("id"),
+            student_key_expr.label("student_key"),
             Placement.enrollment_no.label("enrollment_no"),
             Placement.name.label("name"),
             Placement.branch.label("branch"),
             Placement.batch.label("batch"),
             Placement.company.label("company"),
             Placement.role.label("role"),
-            Placement.expected_compensation.label("expected_compensation"),
+            Placement.compensation_raw.label("compensation_raw"),
+            Placement.comp_min_lpa.label("comp_min_lpa"),
+            Placement.comp_max_lpa.label("comp_max_lpa"),
+            Placement.comp_period.label("comp_period"),
             Placement.confidence.label("confidence"),
             Placement.offer_type.label("offer_type"),
             Placement.post_date.label("post_date"),
@@ -105,13 +112,17 @@ def list_students(
     representatives_cte = (
         select(
             filtered_ranked_cte.c.id,
+            filtered_ranked_cte.c.student_key,
             filtered_ranked_cte.c.enrollment_no,
             filtered_ranked_cte.c.name,
             filtered_ranked_cte.c.branch,
             filtered_ranked_cte.c.batch,
             filtered_ranked_cte.c.company,
             filtered_ranked_cte.c.role,
-            filtered_ranked_cte.c.expected_compensation,
+            filtered_ranked_cte.c.compensation_raw,
+            filtered_ranked_cte.c.comp_min_lpa,
+            filtered_ranked_cte.c.comp_max_lpa,
+            filtered_ranked_cte.c.comp_period,
             filtered_ranked_cte.c.confidence,
             filtered_ranked_cte.c.offer_type,
             filtered_ranked_cte.c.post_date,
@@ -125,7 +136,7 @@ def list_students(
     total = int(db.scalar(select(func.count()).select_from(representatives_cte)) or 0)
 
     case_insensitive_cols = {
-        "name": func.lower(representatives_cte.c.name),
+        "name": func.lower(func.btrim(representatives_cte.c.name)),
         "branch": func.lower(representatives_cte.c.branch),
         "company": func.lower(representatives_cte.c.company),
         "role": func.lower(representatives_cte.c.role),
@@ -133,7 +144,10 @@ def list_students(
     direct_cols = {
         "enrollment_no": representatives_cte.c.enrollment_no,
         "batch": representatives_cte.c.batch,
-        "expected_compensation": representatives_cte.c.expected_compensation,
+        "comp_min_lpa": representatives_cte.c.comp_min_lpa,
+        "comp_max_lpa": representatives_cte.c.comp_max_lpa,
+        "package": (representatives_cte.c.comp_min_lpa + representatives_cte.c.comp_max_lpa)
+        / literal(2),
         "post_date": representatives_cte.c.post_date,
         "offer_count": representatives_cte.c.total_offers,
     }
@@ -150,7 +164,7 @@ def list_students(
         .order_by(
             primary_order,
             representatives_cte.c.post_date.desc().nulls_last(),
-            representatives_cte.c.enrollment_no.asc().nulls_last(),
+            representatives_cte.c.student_key.asc(),
             representatives_cte.c.id.desc(),
         )
         .limit(limit)
@@ -159,17 +173,17 @@ def list_students(
 
     items = [
         StudentRow(
+            student_key=row.student_key,
             enrollment_no=row.enrollment_no,
-            name=row.name,
+            name=row.name.strip(),
             branch=row.branch,
             batch=row.batch,
             company=row.company,
             role=row.role,
-            expected_compensation=(
-                float(row.expected_compensation)
-                if row.expected_compensation is not None
-                else None
-            ),
+            compensation_raw=row.compensation_raw,
+            comp_min_lpa=float(row.comp_min_lpa) if row.comp_min_lpa is not None else None,
+            comp_max_lpa=float(row.comp_max_lpa) if row.comp_max_lpa is not None else None,
+            comp_period=row.comp_period,
             confidence=row.confidence,
             offer_type=row.offer_type,
             post_date=row.post_date,
@@ -185,4 +199,65 @@ def list_students(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+def get_student_detail(db: Session, student_id: str) -> StudentDetailResponse | None:
+    """Return a single student's summary and all placement offers using the composite key."""
+    parsed = parse_student_key(student_id)
+    if parsed is None:
+        return None
+
+    kind, value = parsed
+    if kind == "enr":
+        predicate = Placement.enrollment_no == value
+    else:
+        predicate = (Placement.enrollment_no.is_(None)) & (
+            func.lower(func.btrim(Placement.name)) == value
+        )
+
+    rows = db.scalars(
+        select(Placement)
+        .where(predicate)
+        .order_by(Placement.post_date.desc().nulls_last(), Placement.id.desc())
+    ).all()
+
+    if not rows:
+        return None
+
+    rep = rows[0]
+    branch = next((r.branch for r in rows if r.branch is not None), None)
+    batch = next((r.batch for r in rows if r.batch is not None), None)
+
+    offers = [
+        PlacementOfferItem(
+            id=item.id,
+            enrollment_no=item.enrollment_no,
+            name=item.name,
+            branch=item.branch,
+            batch=item.batch,
+            company=item.company,
+            role=item.role,
+            compensation_raw=item.compensation_raw,
+            comp_min_lpa=float(item.comp_min_lpa) if item.comp_min_lpa is not None else None,
+            comp_max_lpa=float(item.comp_max_lpa) if item.comp_max_lpa is not None else None,
+            comp_period=item.comp_period,
+            confidence=item.confidence,
+            compensation_source=item.compensation_source,
+            offer_type=item.offer_type,
+            post_date=item.post_date,
+            needs_check=item.needs_check,
+            created_at=item.created_at,
+        )
+        for item in rows
+    ]
+
+    return StudentDetailResponse(
+        student_key=build_student_key(rep.enrollment_no, rep.name),
+        enrollment_no=rep.enrollment_no,
+        name=rep.name.strip(),
+        branch=branch,
+        batch=batch,
+        total_offers=len(offers),
+        offers=offers,
     )

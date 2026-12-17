@@ -1,4 +1,4 @@
-"""Tests for GET /api/stats calculations, exclusions, roster share, and scoping."""
+"""Tests for GET /api/stats calculations, identity counting, compensation rules, and roster share."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from decimal import Decimal
 from app.models.placement import Placement
 
 
-def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
+def test_stats_annual_midpoint_max_and_exclusions(db_session, make_client):
     db_session.add_all(
         [
-            # Student A: 2 offers at same company (tests distinct student count in by_company)
+            # Student A: 2 offers at Alpha Corp (1 monthly excluded from annual stats, 1 annual included)
             Placement(
                 enrollment_no="00119051723",
                 name="Aarav",
@@ -19,7 +19,10 @@ def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
                 batch="2023-27",
                 company="Alpha Corp",
                 role="Intern",
-                expected_compensation=Decimal("4.00"),
+                compensation_raw="25K / month",
+                comp_min_lpa=Decimal("3.00"),
+                comp_max_lpa=Decimal("3.00"),
+                comp_period="monthly",
                 post_date=date(2026, 11, 1),
                 needs_check=False,
             ),
@@ -30,11 +33,14 @@ def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
                 batch="2023-27",
                 company="Alpha Corp",
                 role="SDE-1",
-                expected_compensation=Decimal("10.00"),
+                compensation_raw="10 LPA",
+                comp_min_lpa=Decimal("10.00"),
+                comp_max_lpa=Decimal("10.00"),
+                comp_period="annual",
                 post_date=date(2026, 12, 10),
                 needs_check=False,
             ),
-            # Student B: 2 offers at different companies
+            # Student B: annual range 4.25 - 5.75 LPA (midpoint=5.00, max=5.75) and 6 LPA
             Placement(
                 enrollment_no="00219051723",
                 name="Diya",
@@ -42,7 +48,10 @@ def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
                 batch="2023-27",
                 company="Alpha Corp",
                 role="Analyst",
-                expected_compensation=Decimal("6.00"),
+                compensation_raw="6 LPA",
+                comp_min_lpa=Decimal("6.00"),
+                comp_max_lpa=Decimal("6.00"),
+                comp_period="annual",
                 post_date=date(2026, 12, 1),
                 needs_check=False,
             ),
@@ -53,11 +62,29 @@ def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
                 batch="2023-27",
                 company="Beta Labs",
                 role="AI Engineer",
-                expected_compensation=Decimal("8.00"),
+                compensation_raw="4.25 - 5.75 LPA",
+                comp_min_lpa=Decimal("4.25"),
+                comp_max_lpa=Decimal("5.75"),
+                comp_period="annual",
                 post_date=date(2026, 12, 15),
                 needs_check=False,
             ),
-            # Student C: needs_check=True -> counted in offers/students, EXCLUDED from package stats
+            # Student C: verified annual 12 - 16 LPA (midpoint=14.00, max=16.00 -> sets highest_package=16.0)
+            Placement(
+                enrollment_no="00419051723",
+                name="Meera",
+                branch="AI-DS",
+                batch="2023-27",
+                company="Delta Systems",
+                role="Platform Engineer",
+                compensation_raw="12 - 16 LPA",
+                comp_min_lpa=Decimal("12.00"),
+                comp_max_lpa=Decimal("16.00"),
+                comp_period="annual",
+                post_date=date(2026, 12, 12),
+                needs_check=False,
+            ),
+            # Student D: needs_check=True -> excluded from package stats
             Placement(
                 enrollment_no="00319051723",
                 name="Kabir",
@@ -65,11 +92,14 @@ def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
                 batch="2023-27",
                 company="Gamma Inc",
                 role="Engineer",
-                expected_compensation=Decimal("40.00"),
+                compensation_raw="40 LPA",
+                comp_min_lpa=Decimal("40.00"),
+                comp_max_lpa=Decimal("40.00"),
+                comp_period="annual",
                 post_date=date(2026, 12, 16),
                 needs_check=True,
             ),
-            # Student D: missing compensation & missing enrollment
+            # Student E: NULL enrollment, unknown compensation
             Placement(
                 enrollment_no=None,
                 name="Unknown Enrollment",
@@ -77,7 +107,10 @@ def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
                 batch="2023-27",
                 company="Beta Labs",
                 role=None,
-                expected_compensation=None,
+                compensation_raw="Not found",
+                comp_min_lpa=None,
+                comp_max_lpa=None,
+                comp_period="unknown",
                 post_date=date(2026, 12, 17),
                 needs_check=True,
             ),
@@ -85,49 +118,98 @@ def test_stats_calculations_and_needs_check_exclusion(db_session, make_client):
     )
     db_session.commit()
 
-    client = make_client(roster_sizes_json='{"2023-27": 60}')
+    client = make_client(roster_sizes_json='{"2023-27": 50}')
     response = client.get("/api/stats?batch=2023-27")
     assert response.status_code == 200
     body = response.json()
 
-    assert body["total_offers"] == 6
-    assert body["total_placed_students"] == 3  # distinct non-null enrollment numbers
-    assert body["total_companies"] == 3
+    assert body["total_offers"] == 7
+    assert body["total_placed_students"] == 5  # 4 enrolled + 1 fallback name:unknown enrollment
+    assert body["total_companies"] == 4
     assert body["students_with_multiple_offers"] == 2
-    assert body["roster_size"] == 60
+    assert body["roster_size"] == 50
     assert body["placement_share_available"] is True
-    assert body["placement_share_percentage"] == 5.0
+    assert body["placement_share_percentage"] == 10.0
 
-    # Verified compensations: [4.0, 6.0, 8.0, 10.0] -> avg=7.0, median=7.0, max=10.0
+    # Verified annual midpoints: [5.00, 6.00, 10.00, 14.00]
+    # avg = 35 / 4 = 8.75, median = (6 + 10) / 2 = 8.0, highest = MAX(comp_max_lpa) = 16.0
     assert body["verified_compensation_count"] == 4
-    assert body["average_package"] == 7.0
-    assert body["median_package"] == 7.0
-    assert body["highest_package"] == 10.0
+    assert body["average_package"] == 8.75
+    assert body["median_package"] == 8.0
+    assert body["highest_package"] == 16.0
 
-    assert body["by_company"] == [
-        {
-            "company": "Alpha Corp",
-            "offers_count": 3,
-            "students_count": 2,
-            "roles_count": 3,
-            "latest_post_date": "2026-12-10",
-        },
-        {
-            "company": "Beta Labs",
-            "offers_count": 2,
-            "students_count": 1,
-            "roles_count": 1,
-            "latest_post_date": "2026-12-17",
-        },
-        {
-            "company": "Gamma Inc",
-            "offers_count": 1,
-            "students_count": 1,
-            "roles_count": 1,
-            "latest_post_date": "2026-12-16",
-        },
-    ]
-    assert body["recent_placements"][0]["name"] == "Unknown Enrollment"
+    by_comp = {c["company"]: c for c in body["by_company"]}
+    assert by_comp["Alpha Corp"]["offers_count"] == 3
+    assert by_comp["Alpha Corp"]["students_count"] == 2
+    assert by_comp["Beta Labs"]["offers_count"] == 2
+    assert by_comp["Beta Labs"]["students_count"] == 2  # Diya + Unknown Enrollment
+    assert body["recent_placements"][0]["student_key"] == "name:unknown enrollment"
+
+
+def test_stats_composite_identity_regression(db_session, make_client):
+    """Verify exact regression counts:
+    - Student A (enrollment + 2 offers)
+    - Student B (NULL enrollment + 2 offers, case/whitespace variation)
+    - Student C (NULL enrollment + 1 offer)
+    => total_offers=5, total_placed_students=3, students_with_multiple_offers=2
+    """
+    db_session.add_all(
+        [
+            Placement(
+                enrollment_no="12345",
+                name="Student A",
+                branch="AI-ML",
+                batch="2023-27",
+                company="Company X",
+                post_date=date(2026, 12, 1),
+            ),
+            Placement(
+                enrollment_no="12345",
+                name="Student A",
+                branch="AI-ML",
+                batch="2023-27",
+                company="Company Y",
+                post_date=date(2026, 12, 2),
+            ),
+            Placement(
+                enrollment_no=None,
+                name="John Doe",
+                branch="AI-DS",
+                batch="2023-27",
+                company="Company X",
+                post_date=date(2026, 12, 3),
+            ),
+            Placement(
+                enrollment_no=None,
+                name="  JOHN DOE  ",
+                branch="AI-DS",
+                batch="2023-27",
+                company="Company X",
+                post_date=date(2026, 12, 4),
+            ),
+            Placement(
+                enrollment_no=None,
+                name="Jane Doe",
+                branch="IIoT",
+                batch="2023-27",
+                company="Company Z",
+                post_date=date(2026, 12, 5),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    client = make_client(roster_sizes_json='{"2023-27": 100}')
+    body = client.get("/api/stats?batch=2023-27").json()
+
+    assert body["total_offers"] == 5
+    assert body["total_placed_students"] == 3
+    assert body["students_with_multiple_offers"] == 2
+
+    by_comp = {c["company"]: c for c in body["by_company"]}
+    # Company X has 1 offer from Student A + 2 offers from Student B -> 3 offers, 2 distinct students
+    assert by_comp["Company X"]["offers_count"] == 3
+    assert by_comp["Company X"]["students_count"] == 2
 
 
 def test_stats_roster_unavailable_behavior(db_session, make_client):
@@ -139,7 +221,6 @@ def test_stats_roster_unavailable_behavior(db_session, make_client):
     )
     db_session.commit()
 
-    # Only 2023-27 configured, 2021-25 missing -> unfiltered placement share unavailable
     client = make_client(roster_sizes_json='{"2023-27": 100}')
 
     unfiltered = client.get("/api/stats").json()
@@ -147,24 +228,20 @@ def test_stats_roster_unavailable_behavior(db_session, make_client):
     assert unfiltered["placement_share_percentage"] is None
     assert unfiltered["placement_share_available"] is False
 
-    # Branch filter -> batch roster unavailable for single branch
     by_branch = client.get("/api/stats?batch=2023-27&branch=AI-ML").json()
     assert by_branch["roster_size"] is None
     assert by_branch["placement_share_percentage"] is None
     assert by_branch["placement_share_available"] is False
 
-    # Unconfigured batch -> unavailable
     missing_batch = client.get("/api/stats?batch=2021-25").json()
     assert missing_batch["roster_size"] is None
     assert missing_batch["placement_share_available"] is False
 
-    # Configured batch -> available
     configured = client.get("/api/stats?batch=2023-27").json()
     assert configured["roster_size"] == 100
     assert configured["placement_share_percentage"] == 1.0
     assert configured["placement_share_available"] is True
 
-    # All active batches configured -> summed roster size and valid percentage
     all_configured_client = make_client(roster_sizes_json='{"2023-27": 100, "2021-25": 100}')
     all_stats = all_configured_client.get("/api/stats").json()
     assert all_stats["roster_size"] == 200

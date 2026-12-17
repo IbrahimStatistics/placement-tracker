@@ -1,4 +1,4 @@
-"""Tests for GET /api/students grouping, representative selection, filtering, sorting, pagination."""
+"""Tests for GET /api/students and GET /api/students/{id}."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from app.models.placement import Placement
 def _seed_grouping_fixture(db_session):
     db_session.add_all(
         [
-            # Multi-offer student with different post_dates and offer_types
+            # Enrolled multi-offer student with different post_dates and offer_types
             Placement(
                 enrollment_no="00119051723",
                 name="Nistha Jha",
@@ -19,7 +19,10 @@ def _seed_grouping_fixture(db_session):
                 batch="2023-27",
                 company="Codeyoung",
                 role="Sales Specialist",
-                expected_compensation=Decimal("8.45"),
+                compensation_raw="8.45 LPA",
+                comp_min_lpa=Decimal("8.45"),
+                comp_max_lpa=Decimal("8.45"),
+                comp_period="annual",
                 offer_type="Full-Time",
                 post_date=date(2026, 11, 28),
             ),
@@ -30,11 +33,14 @@ def _seed_grouping_fixture(db_session):
                 batch="2023-27",
                 company="Winsol Hybrid Power",
                 role="Design Intern",
-                expected_compensation=None,
+                compensation_raw="Not found",
+                comp_min_lpa=None,
+                comp_max_lpa=None,
+                comp_period="unknown",
                 offer_type="Internship",
                 post_date=date(2026, 12, 17),
             ),
-            # Multi-offer student with IDENTICAL post_date -> highest id wins deterministically
+            # Enrolled multi-offer student with IDENTICAL post_date -> highest id wins deterministically
             Placement(
                 enrollment_no="00219052023",
                 name="Vikas Mallick",
@@ -42,7 +48,10 @@ def _seed_grouping_fixture(db_session):
                 batch="2023-27",
                 company="MindSeekers",
                 role="BDA",
-                expected_compensation=Decimal("8.00"),
+                compensation_raw="8 LPA",
+                comp_min_lpa=Decimal("8.00"),
+                comp_max_lpa=Decimal("8.00"),
+                comp_period="annual",
                 offer_type="Full-Time",
                 post_date=date(2026, 12, 17),
             ),
@@ -53,11 +62,14 @@ def _seed_grouping_fixture(db_session):
                 batch="2023-27",
                 company="CoPilot Networks",
                 role="Trainee Engineer",
-                expected_compensation=Decimal("3.50"),
+                compensation_raw="2.5 - 4.5 LPA",
+                comp_min_lpa=Decimal("2.50"),
+                comp_max_lpa=Decimal("4.50"),
+                comp_period="annual",
                 offer_type="Intern + FTE",
                 post_date=date(2026, 12, 17),
             ),
-            # Single-offer student
+            # Single-offer enrolled student (tests wildcard search escaping too)
             Placement(
                 enrollment_no="00319051623",
                 name="Rohan_100% Test",
@@ -65,32 +77,58 @@ def _seed_grouping_fixture(db_session):
                 batch="2022-26",
                 company="Infosys",
                 role="System Engineer",
-                expected_compensation=Decimal("3.60"),
+                compensation_raw="3.6 LPA",
+                comp_min_lpa=Decimal("3.60"),
+                comp_max_lpa=Decimal("3.60"),
+                comp_period="annual",
                 offer_type="Full-Time",
                 post_date=date(2026, 5, 10),
             ),
-            # Two separate rows with enrollment_no=None must NOT merge
+            # NULL enrollment student with 2 offers and case/whitespace variations -> MUST group as 1 student
             Placement(
                 enrollment_no=None,
-                name="Lavya Missing",
+                name="John Doe",
                 branch="IIoT",
                 batch="2023-27",
-                company="Winsol Hybrid Power",
-                role="Design Intern",
-                offer_type="Internship",
-                post_date=date(2026, 12, 17),
+                company="Company A",
+                role="Software Engineer",
+                compensation_raw="5 LPA",
+                comp_min_lpa=Decimal("5.00"),
+                comp_max_lpa=Decimal("5.00"),
+                comp_period="annual",
+                offer_type="Full-Time",
+                post_date=date(2026, 12, 10),
                 needs_check=True,
             ),
             Placement(
                 enrollment_no=None,
-                name="Archit Missing",
+                name="  JOHN DOE  ",
+                branch="IIoT",
+                batch="2023-27",
+                company="Company B",
+                role="Data Analyst",
+                compensation_raw="25K / month",
+                comp_min_lpa=Decimal("3.00"),
+                comp_max_lpa=Decimal("3.00"),
+                comp_period="monthly",
+                offer_type="Internship",
+                post_date=date(2026, 12, 16),
+                needs_check=True,
+            ),
+            # Separate NULL enrollment student with 1 offer
+            Placement(
+                enrollment_no=None,
+                name="Jane Doe",
                 branch="AI-ML",
                 batch="2023-27",
                 company="Info Edge",
                 role="SDET",
-                expected_compensation=Decimal("10.00"),
+                compensation_raw="10 LPA",
+                comp_min_lpa=Decimal("10.00"),
+                comp_max_lpa=Decimal("10.00"),
+                comp_period="annual",
                 offer_type="Full-Time",
-                post_date=date(2026, 12, 16),
+                post_date=date(2026, 12, 15),
                 needs_check=True,
             ),
         ]
@@ -98,7 +136,7 @@ def _seed_grouping_fixture(db_session):
     db_session.commit()
 
 
-def test_students_grouping_and_representative_offer(db_session, make_client):
+def test_students_grouping_composite_identity_and_representative_offer(db_session, make_client):
     _seed_grouping_fixture(db_session)
     client = make_client()
 
@@ -106,78 +144,147 @@ def test_students_grouping_and_representative_offer(db_session, make_client):
     assert res.status_code == 200
     data = res.json()
 
-    # 3 distinct enrollment numbers + 2 unmerged missing-enrollment rows = 5 student rows
+    # 3 enrolled students + 2 NULL-enrollment students (John Doe grouped x2, Jane Doe x1) = 5
     assert data["total"] == 5
-    by_enr = {row["enrollment_no"]: row for row in data["items"] if row["enrollment_no"]}
+    by_key = {row["student_key"]: row for row in data["items"]}
 
-    assert by_enr["00119051723"]["company"] == "Winsol Hybrid Power"
-    assert by_enr["00119051723"]["total_offers"] == 2
+    assert by_key["enr:00119051723"]["company"] == "Winsol Hybrid Power"
+    assert by_key["enr:00119051723"]["total_offers"] == 2
 
     # Same post_date (2026-12-17): later inserted row (CoPilot Networks) wins deterministically
-    assert by_enr["00219052023"]["company"] == "CoPilot Networks"
-    assert by_enr["00219052023"]["total_offers"] == 2
+    assert by_key["enr:00219052023"]["company"] == "CoPilot Networks"
+    assert by_key["enr:00219052023"]["total_offers"] == 2
+
+    # NULL enrollment fallback grouping (John Doe + JOHN DOE grouped together, latest offer displayed)
+    assert by_key["name:john doe"]["enrollment_no"] is None
+    assert by_key["name:john doe"]["company"] == "Company B"
+    assert by_key["name:john doe"]["total_offers"] == 2
+    assert by_key["name:john doe"]["comp_min_lpa"] == 3.0
+    assert by_key["name:john doe"]["comp_period"] == "monthly"
+
+    assert by_key["name:jane doe"]["total_offers"] == 1
 
 
-def test_students_company_and_offer_type_filter_preserves_total_offers(db_session, make_client):
+def test_students_filter_preserves_total_offers_and_multi_only(db_session, make_client):
     _seed_grouping_fixture(db_session)
     client = make_client()
 
+    # Enrolled student filtered by company keeps total_offers=2
     res = client.get("/api/students?company=Codeyoung")
     assert res.status_code == 200
     data = res.json()
-
     assert data["total"] == 1
-    row = data["items"][0]
-    assert row["enrollment_no"] == "00119051723"
-    assert row["company"] == "Codeyoung"
-    # Total offers reflects ALL offers for this student, not only the filtered company
-    assert row["total_offers"] == 2
+    assert data["items"][0]["student_key"] == "enr:00119051723"
+    assert data["items"][0]["company"] == "Codeyoung"
+    assert data["items"][0]["total_offers"] == 2
+
+    # Fallback NULL-enrollment student filtered by company keeps total_offers=2
+    fallback_filtered = client.get("/api/students?company=Company+A").json()
+    assert fallback_filtered["total"] == 1
+    assert fallback_filtered["items"][0]["student_key"] == "name:john doe"
+    assert fallback_filtered["items"][0]["total_offers"] == 2
+
+    # multi_only includes both enrolled multi-offer and NULL-enrollment multi-offer students
+    multi = client.get("/api/students?multi_only=true").json()
+    assert multi["total"] == 3
+    assert {r["student_key"] for r in multi["items"]} == {
+        "enr:00119051723",
+        "enr:00219052023",
+        "name:john doe",
+    }
 
 
-def test_students_multi_only_and_search_escaping(db_session, make_client):
+def test_students_search_filters_sorting_and_pagination(db_session, make_client):
     _seed_grouping_fixture(db_session)
     client = make_client()
 
-    multi = client.get("/api/students?multi_only=true").json()
-    assert multi["total"] == 2
-    assert {r["enrollment_no"] for r in multi["items"]} == {"00119051723", "00219052023"}
-
-    # Wildcard '%' in q should match literal '%' in 'Rohan_100% Test', not match everyone
+    # Wildcard '%' in q matches literal '%'
     search_pct = client.get("/api/students?q=100%25").json()
     assert search_pct["total"] == 1
-    assert search_pct["items"][0]["enrollment_no"] == "00319051623"
+    assert search_pct["items"][0]["student_key"] == "enr:00319051623"
 
-    # Filter by branch, batch, offer_type, and q by role/enrollment
     by_branch = client.get("/api/students?branch=AI-ML&batch=2022-26").json()
     assert by_branch["total"] == 1
-    assert by_branch["items"][0]["enrollment_no"] == "00319051623"
+    assert by_branch["items"][0]["student_key"] == "enr:00319051623"
 
     by_offer_type = client.get("/api/students?offer_type=Intern+%2B+FTE").json()
     assert by_offer_type["total"] == 1
-    assert by_offer_type["items"][0]["enrollment_no"] == "00219052023"
+    assert by_offer_type["items"][0]["student_key"] == "enr:00219052023"
     assert by_offer_type["items"][0]["total_offers"] == 2
 
     by_role = client.get("/api/students?q=sdet").json()
     assert by_role["total"] == 1
-    assert by_role["items"][0]["name"] == "Archit Missing"
+    assert by_role["items"][0]["student_key"] == "name:jane doe"
 
-
-def test_students_sorting_whitelist_and_deterministic_pagination(db_session, make_client):
-    _seed_grouping_fixture(db_session)
-    client = make_client()
-
+    # Reject non-whitelisted sort fields
     invalid_sort = client.get("/api/students?sort=malicious_sql")
     assert invalid_sort.status_code == 422
 
+    # Deterministic pagination across pages
     page1 = client.get("/api/students?sort=post_date&dir=desc&limit=2&offset=0").json()
     page2 = client.get("/api/students?sort=post_date&dir=desc&limit=2&offset=2").json()
     page3 = client.get("/api/students?sort=post_date&dir=desc&limit=2&offset=4").json()
 
-    seen_ids = [r["placement_id"] for r in page1["items"] + page2["items"] + page3["items"]]
-    assert len(seen_ids) == 5
-    assert len(set(seen_ids)) == 5
+    seen_keys = [r["student_key"] for r in page1["items"] + page2["items"] + page3["items"]]
+    assert len(seen_keys) == 5
+    assert len(set(seen_keys)) == 5
 
-    comp_desc = client.get("/api/students?sort=expected_compensation&dir=desc").json()
-    # Non-null compensations come first in descending order; nulls come last
-    comps = [r["expected_compensation"] for r in comp_desc["items"]]
-    assert comps == [10.0, 3.6, 3.5, None, None]
+    # Sort by package midpoint descending (nulls last)
+    pkg_desc = client.get("/api/students?sort=package&dir=desc").json()
+    assert [r["student_key"] for r in pkg_desc["items"]] == [
+        "name:jane doe",       # 10.0 LPA
+        "enr:00319051623",     # 3.6 LPA
+        "enr:00219052023",     # (2.5 + 4.5) / 2 = 3.5 LPA
+        "name:john doe",       # 3.0 LPA (monthly annualized)
+        "enr:00119051723",     # None (nulls last)
+    ]
+
+
+def test_student_detail_endpoint(db_session, make_client):
+    _seed_grouping_fixture(db_session)
+    client = make_client()
+
+    # 1. Enrolled student with multiple offers
+    enrolled_res = client.get("/api/students/enr:00119051723")
+    assert enrolled_res.status_code == 200
+    enrolled = enrolled_res.json()
+    assert enrolled["student_key"] == "enr:00119051723"
+    assert enrolled["enrollment_no"] == "00119051723"
+    assert enrolled["name"] == "Nistha Jha"
+    assert enrolled["total_offers"] == 2
+    assert [o["company"] for o in enrolled["offers"]] == [
+        "Winsol Hybrid Power",
+        "Codeyoung",
+    ]
+    assert enrolled["offers"][1]["compensation_raw"] == "8.45 LPA"
+    assert enrolled["offers"][1]["comp_min_lpa"] == 8.45
+
+    # 2. Student without enrollment number & multiple offers (URL-encoded space)
+    fallback_res = client.get("/api/students/name:john%20doe")
+    assert fallback_res.status_code == 200
+    fallback = fallback_res.json()
+    assert fallback["student_key"] == "name:john doe"
+    assert fallback["enrollment_no"] is None
+    assert fallback["total_offers"] == 2
+    assert [o["company"] for o in fallback["offers"]] == ["Company B", "Company A"]
+    assert fallback["offers"][0]["comp_period"] == "monthly"
+    assert fallback["offers"][0]["comp_min_lpa"] == 3.0
+
+    # 3. Case-insensitive and whitespace-normalized fallback matching
+    noisy_res = client.get("/api/students/name:%20%20JOHN%20DOE%20%20")
+    assert noisy_res.status_code == 200
+    assert noisy_res.json()["student_key"] == "name:john doe"
+    assert noisy_res.json()["total_offers"] == 2
+
+    # 4. Student with single offer
+    single_res = client.get("/api/students/name:jane%20doe")
+    assert single_res.status_code == 200
+    assert single_res.json()["total_offers"] == 1
+    assert single_res.json()["offers"][0]["company"] == "Info Edge"
+
+    # 5. Nonexistent students and invalid keys return 404
+    assert client.get("/api/students/enr:99999999999").status_code == 404
+    assert client.get("/api/students/name:nobody%20here").status_code == 404
+    assert client.get("/api/students/invalid_key").status_code == 404
+    assert client.get("/api/students/enr:").status_code == 404
+    assert client.get("/api/students/name:%20%20").status_code == 404

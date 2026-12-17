@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.models.placement import Placement
 from app.schemas.placement import CompanySummary, RecentPlacementItem, StatsResponse
 from app.services.normalization import normalize_optional_filter
+from app.services.student_identity import build_student_key, student_key_sql
 
 
 def _build_scope_filters(batch: str | None, branch: str | None) -> list:
@@ -63,12 +64,14 @@ def get_stats(
     clean_batch = normalize_optional_filter(batch)
     clean_branch = normalize_optional_filter(branch)
     filters = _build_scope_filters(clean_batch, clean_branch)
+    student_key_expr = student_key_sql()
 
     # Headline offer, student, and company counts include all valid placement rows.
+    # Student count uses the canonical composite student_key so NULL-enrollment rows are included.
     headline_row = db.execute(
         select(
             func.count(Placement.id).label("total_offers"),
-            func.count(func.distinct(Placement.enrollment_no)).label("total_placed_students"),
+            func.count(func.distinct(student_key_expr)).label("total_placed_students"),
             func.count(func.distinct(Placement.company)).label("total_companies"),
         ).where(*filters)
     ).one()
@@ -77,11 +80,11 @@ def get_stats(
     total_placed_students = int(headline_row.total_placed_students or 0)
     total_companies = int(headline_row.total_companies or 0)
 
-    # Multiple-offer count tracks distinct non-null enrollment numbers with > 1 matching offer.
+    # Multiple-offer count tracks distinct composite student keys with > 1 matching offer.
     multi_subq = (
-        select(Placement.enrollment_no)
-        .where(Placement.enrollment_no.is_not(None), *filters)
-        .group_by(Placement.enrollment_no)
+        select(student_key_expr.label("student_key"))
+        .where(*filters)
+        .group_by(student_key_expr)
         .having(func.count(Placement.id) > 1)
         .subquery()
     )
@@ -89,20 +92,25 @@ def get_stats(
         db.scalar(select(func.count()).select_from(multi_subq)) or 0
     )
 
-    # Package statistics exclude null compensations and unverified (needs_check=True) rows.
+    # Verified annual package statistics:
+    # - Restrict to comp_period = 'annual' (exclude monthly stipends and unknown period)
+    # - Exclude unverified records (needs_check=True) and null numeric bounds
+    # - Representative midpoint (comp_min_lpa + comp_max_lpa) / 2 for avg & median
+    # - Upper bound comp_max_lpa for highest package
     pkg_filters = [
         *filters,
-        Placement.expected_compensation.is_not(None),
+        Placement.comp_period == "annual",
+        Placement.comp_min_lpa.is_not(None),
+        Placement.comp_max_lpa.is_not(None),
         Placement.needs_check.is_(False),
     ]
+    midpoint_expr = (Placement.comp_min_lpa + Placement.comp_max_lpa) / literal(2)
     pkg_row = db.execute(
         select(
             func.count(Placement.id).label("verified_count"),
-            func.avg(Placement.expected_compensation).label("avg_pkg"),
-            func.percentile_cont(0.5)
-            .within_group(Placement.expected_compensation)
-            .label("median_pkg"),
-            func.max(Placement.expected_compensation).label("max_pkg"),
+            func.avg(midpoint_expr).label("avg_pkg"),
+            func.percentile_cont(0.5).within_group(midpoint_expr).label("median_pkg"),
+            func.max(Placement.comp_max_lpa).label("max_pkg"),
         ).where(*pkg_filters)
     ).one()
 
@@ -119,9 +127,9 @@ def get_stats(
         placement_share_available = False
         placement_share_percentage = None
 
-    # Company breakdown: offers, distinct students, distinct non-null roles, latest post_date.
+    # Company breakdown: offers, distinct students (via student_key), distinct roles, latest post_date.
     offers_count_col = func.count(Placement.id).label("offers_count")
-    students_count_col = func.count(func.distinct(Placement.enrollment_no)).label("students_count")
+    students_count_col = func.count(func.distinct(student_key_expr)).label("students_count")
     roles_count_col = func.count(
         func.distinct(case((Placement.role.is_not(None), Placement.role), else_=None))
     ).label("roles_count")
@@ -161,17 +169,17 @@ def get_stats(
     recent_placements = [
         RecentPlacementItem(
             id=item.id,
+            student_key=build_student_key(item.enrollment_no, item.name),
             enrollment_no=item.enrollment_no,
             name=item.name,
             branch=item.branch,
             batch=item.batch,
             company=item.company,
             role=item.role,
-            expected_compensation=(
-                float(item.expected_compensation)
-                if item.expected_compensation is not None
-                else None
-            ),
+            compensation_raw=item.compensation_raw,
+            comp_min_lpa=float(item.comp_min_lpa) if item.comp_min_lpa is not None else None,
+            comp_max_lpa=float(item.comp_max_lpa) if item.comp_max_lpa is not None else None,
+            comp_period=item.comp_period,
             confidence=item.confidence,
             offer_type=item.offer_type,
             post_date=item.post_date,

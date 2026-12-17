@@ -57,7 +57,10 @@ def test_leading_zeros_and_timezone_aware_created_at(db_session):
         batch="2023-27",
         company="Acme Systems",
         role="Software Engineer",
-        expected_compensation=Decimal("6.50"),
+        compensation_raw="6.5 LPA",
+        comp_min_lpa=Decimal("6.50"),
+        comp_max_lpa=Decimal("6.50"),
+        comp_period="annual",
         post_date=date(2026, 12, 1),
     )
     db_session.add(row)
@@ -65,6 +68,7 @@ def test_leading_zeros_and_timezone_aware_created_at(db_session):
     db_session.refresh(row)
 
     assert row.enrollment_no == "00319011922"
+    assert row.compensation_raw == "6.5 LPA"
     assert row.created_at.tzinfo is not None
     assert row.created_at.utcoffset() is not None
     assert row.created_at.astimezone(timezone.utc).tzinfo == timezone.utc
@@ -88,7 +92,35 @@ def test_database_check_constraints(db_session):
                 enrollment_no="00119051723",
                 name="Valid Student",
                 company="Acme",
-                expected_compensation=Decimal("-1.00"),
+                comp_min_lpa=Decimal("-1.00"),
+                comp_max_lpa=Decimal("5.00"),
+                comp_period="annual",
+            )
+        )
+        db_session.commit()
+    db_session.rollback()
+
+    with pytest.raises(IntegrityError):
+        db_session.add(
+            Placement(
+                enrollment_no="00119051723",
+                name="Valid Student",
+                company="Acme",
+                comp_min_lpa=Decimal("7.00"),
+                comp_max_lpa=Decimal("5.00"),
+                comp_period="annual",
+            )
+        )
+        db_session.commit()
+    db_session.rollback()
+
+    with pytest.raises(IntegrityError):
+        db_session.add(
+            Placement(
+                enrollment_no="00119051723",
+                name="Valid Student",
+                company="Acme",
+                comp_period="weekly",
             )
         )
         db_session.commit()

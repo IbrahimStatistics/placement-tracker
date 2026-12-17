@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -14,7 +14,9 @@ SortField = Literal[
     "batch",
     "company",
     "role",
-    "expected_compensation",
+    "comp_min_lpa",
+    "comp_max_lpa",
+    "package",
     "post_date",
     "offer_count",
 ]
@@ -53,13 +55,17 @@ class RecentPlacementItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    student_key: str
     enrollment_no: str | None
     name: str
     branch: str | None
     batch: str | None
     company: str
     role: str | None
-    expected_compensation: float | None
+    compensation_raw: str | None
+    comp_min_lpa: float | None
+    comp_max_lpa: float | None
+    comp_period: str | None
     confidence: str | None
     offer_type: str | None
     post_date: date | None
@@ -88,13 +94,17 @@ class StatsResponse(BaseModel):
 class StudentRow(BaseModel):
     """One-row-per-student summary backed by a deterministic representative offer."""
 
+    student_key: str
     enrollment_no: str | None
     name: str
     branch: str | None
     batch: str | None
     company: str
     role: str | None
-    expected_compensation: float | None
+    compensation_raw: str | None
+    comp_min_lpa: float | None
+    comp_max_lpa: float | None
+    comp_period: str | None
     confidence: str | None
     offer_type: str | None
     post_date: date | None
@@ -110,3 +120,39 @@ class StudentsListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class PlacementOfferItem(BaseModel):
+    """Full individual placement offer record returned inside student detail responses."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    enrollment_no: str | None
+    name: str
+    branch: str | None
+    batch: str | None
+    company: str
+    role: str | None
+    compensation_raw: str | None
+    comp_min_lpa: float | None
+    comp_max_lpa: float | None
+    comp_period: str | None
+    confidence: str | None
+    compensation_source: str | None
+    offer_type: str | None
+    post_date: date | None
+    needs_check: bool
+    created_at: datetime
+
+
+class StudentDetailResponse(BaseModel):
+    """Grouped student profile and complete offer history."""
+
+    student_key: str
+    enrollment_no: str | None
+    name: str
+    branch: str | None
+    batch: str | None
+    total_offers: int
+    offers: list[PlacementOfferItem]

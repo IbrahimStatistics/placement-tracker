@@ -35,8 +35,11 @@ class Placement(Base):
     batch: Mapped[str | None] = mapped_column(String(32), nullable=True)
     company: Mapped[str] = mapped_column(String(200), nullable=False)
     role: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    # Normalized numeric compensation expressed in LPA (Lakhs Per Annum).
-    expected_compensation: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    # Original compensation text preserved verbatim alongside normalized LPA bounds & period.
+    compensation_raw: Mapped[str | None] = mapped_column(Text, nullable=True)
+    comp_min_lpa: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    comp_max_lpa: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    comp_period: Mapped[str | None] = mapped_column(Text, nullable=True)
     confidence: Mapped[str | None] = mapped_column(String(32), nullable=True)
     compensation_source: Mapped[str | None] = mapped_column(Text, nullable=True)
     offer_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -56,8 +59,20 @@ class Placement(Base):
             name="ck_placements_enrollment_nonempty",
         ),
         CheckConstraint(
-            "expected_compensation IS NULL OR expected_compensation >= 0",
-            name="ck_placements_comp_nonneg",
+            "comp_min_lpa IS NULL OR comp_min_lpa >= 0",
+            name="ck_placements_comp_min_nonneg",
+        ),
+        CheckConstraint(
+            "comp_max_lpa IS NULL OR comp_max_lpa >= 0",
+            name="ck_placements_comp_max_nonneg",
+        ),
+        CheckConstraint(
+            "comp_min_lpa IS NULL OR comp_max_lpa IS NULL OR comp_min_lpa <= comp_max_lpa",
+            name="ck_placements_comp_bounds",
+        ),
+        CheckConstraint(
+            "comp_period IS NULL OR comp_period IN ('annual', 'monthly', 'unknown')",
+            name="ck_placements_comp_period",
         ),
         Index("ix_placements_enrollment_no", "enrollment_no"),
         Index("ix_placements_company", "company"),
@@ -65,6 +80,7 @@ class Placement(Base):
         Index("ix_placements_branch", "branch"),
         Index("ix_placements_post_date", "post_date"),
         Index("ix_placements_offer_type", "offer_type"),
+        Index("ix_placements_comp_period", "comp_period"),
         Index("ix_placements_batch_branch", "batch", "branch"),
         Index("ix_placements_student_rep", "enrollment_no", post_date.desc(), id.desc()),
     )
