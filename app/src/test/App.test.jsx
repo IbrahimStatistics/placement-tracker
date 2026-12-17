@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../App.jsx';
+import { ApiError, buildApiUrl, getApiBaseUrl } from '../services/apiClient';
 
 function renderAt(path) {
   return render(
@@ -56,5 +57,35 @@ describe('App routing and placeholder pages', () => {
     const homeLink = screen.getByRole('link', { name: /return to home/i });
     expect(homeLink).toBeInTheDocument();
     expect(homeLink).toHaveAttribute('href', '/');
+  });
+});
+
+describe('apiClient base URL resolution', () => {
+  it('uses relative proxy paths locally when VITE_API_BASE_URL is empty in non-production', () => {
+    expect(getApiBaseUrl({ PROD: false, VITE_API_BASE_URL: '' })).toBe('');
+    expect(buildApiUrl('/api/meta', { PROD: false, VITE_API_BASE_URL: '' })).toBe('/api/meta');
+  });
+
+  it('normalizes trailing slashes and /api suffixes without duplicating /api', () => {
+    expect(
+      buildApiUrl('/api/meta', {
+        PROD: true,
+        VITE_API_BASE_URL: 'https://placement-api.onrender.com/',
+      })
+    ).toBe('https://placement-api.onrender.com/api/meta');
+
+    expect(
+      buildApiUrl('/api/meta', {
+        PROD: true,
+        VITE_API_BASE_URL: 'https://placement-api.onrender.com/api/',
+      })
+    ).toBe('https://placement-api.onrender.com/api/meta');
+  });
+
+  it('throws a clear configuration error in production when VITE_API_BASE_URL is missing', () => {
+    expect(() => getApiBaseUrl({ PROD: true, VITE_API_BASE_URL: '' })).toThrow(ApiError);
+    expect(() => buildApiUrl('/api/meta', { PROD: true, VITE_API_BASE_URL: '   ' })).toThrow(
+      /VITE_API_BASE_URL/
+    );
   });
 });

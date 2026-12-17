@@ -1,16 +1,9 @@
 /**
  * Centralized HTTP client targeting the FastAPI backend.
- * Uses VITE_API_BASE_URL when configured (e.g. production Netlify -> Render)
- * and relative paths locally so requests go through Vite's /api dev proxy.
+ * - Development: uses relative `/api/...` paths so requests route through Vite's `/api` proxy.
+ * - Production (`import.meta.env.PROD`): requires `VITE_API_BASE_URL` (Render service origin)
+ *   and fails explicitly instead of falling back to the Netlify frontend origin.
  */
-
-export function getApiBaseUrl() {
-  const configured = import.meta.env?.VITE_API_BASE_URL;
-  if (!configured || !String(configured).trim()) {
-    return '';
-  }
-  return String(configured).trim().replace(/\/+$/, '');
-}
 
 export class ApiError extends Error {
   constructor(message, status, data = null) {
@@ -21,9 +14,31 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest(path, options = {}) {
+export function getApiBaseUrl(env = import.meta.env) {
+  const raw = env?.VITE_API_BASE_URL;
+  const cleaned = raw === undefined || raw === null ? '' : String(raw).trim();
+
+  if (!cleaned) {
+    if (env?.PROD) {
+      throw new ApiError(
+        'Missing production API configuration: VITE_API_BASE_URL must be set to the backend service URL.',
+        0,
+        { code: 'MISSING_API_BASE_URL' }
+      );
+    }
+    return '';
+  }
+
+  return cleaned.replace(/\/+$/, '').replace(/\/api$/i, '');
+}
+
+export function buildApiUrl(path, env = import.meta.env) {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const url = `${getApiBaseUrl()}${normalizedPath}`;
+  return `${getApiBaseUrl(env)}${normalizedPath}`;
+}
+
+export async function apiRequest(path, options = {}) {
+  const url = buildApiUrl(path);
   const { headers = {}, token = null, body, ...rest } = options;
 
   const finalHeaders = { ...headers };

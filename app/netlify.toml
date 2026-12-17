@@ -4,7 +4,7 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "/api/:splat"
+  to = "/404.html"
   status = 404
 
 [[redirects]]
