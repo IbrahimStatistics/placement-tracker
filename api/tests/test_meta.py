@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from app.models.placement import Placement
+from app.services.normalization import (
+    normalize_batch,
+    normalize_branch,
+    normalize_enrollment_no,
+)
 
 
 def test_health_endpoint(make_client):
@@ -58,6 +63,14 @@ def test_meta_deduplicated_and_sorted(db_session, make_client):
                 batch=None,
                 company="Beta Works",
                 offer_type="Intern + FTE",
+            ),
+            Placement(
+                enrollment_no=normalize_enrollment_no("Not found"),
+                name="Student Five",
+                branch=normalize_branch("Not found"),
+                batch=normalize_batch("Not found"),
+                company="Alpha Tech",
+                offer_type="Not found",
             ),
         ]
     )

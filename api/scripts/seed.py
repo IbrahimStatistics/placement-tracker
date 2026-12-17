@@ -16,6 +16,11 @@ if str(API_DIR) not in sys.path:
 from app.database import SessionLocal  # noqa: E402
 from app.models.placement import Placement  # noqa: E402
 from app.services.compensation import parse_compensation  # noqa: E402
+from app.services.normalization import (  # noqa: E402
+    normalize_batch,
+    normalize_branch,
+    normalize_enrollment_no,
+)
 
 
 def _build_sample_row(**fields) -> dict:
@@ -23,6 +28,9 @@ def _build_sample_row(**fields) -> dict:
     comp_min, comp_max, comp_period = parse_compensation(raw)
     return {
         **fields,
+        "enrollment_no": normalize_enrollment_no(fields.get("enrollment_no")),
+        "branch": normalize_branch(fields.get("branch")),
+        "batch": normalize_batch(fields.get("batch")),
         "comp_min_lpa": comp_min,
         "comp_max_lpa": comp_max,
         "comp_period": comp_period,

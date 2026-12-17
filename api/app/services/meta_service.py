@@ -7,14 +7,14 @@ from sqlalchemy.orm import Session
 
 from app.models.placement import Placement
 from app.schemas.placement import MetaResponse
-from app.services.normalization import normalize_whitespace
+from app.services.normalization import normalize_nullable_source_field
 
 
 def _distinct_values(db: Session, column) -> list[str]:
     rows = db.scalars(select(column).where(column.is_not(None)).distinct()).all()
     deduped: dict[str, str] = {}
     for raw in rows:
-        cleaned = normalize_whitespace(raw)
+        cleaned = normalize_nullable_source_field(raw)
         if cleaned is not None:
             deduped.setdefault(cleaned, cleaned)
     return list(deduped.values())

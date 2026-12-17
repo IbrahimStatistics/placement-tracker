@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -59,16 +59,19 @@ def read_students(
 
 
 @router.get(
-    "/students/{id}",
+    "/student",
     response_model=StudentDetailResponse,
     summary="Get student profile and complete offer history by composite student key",
 )
 def read_student_detail(
-    id: str = Path(..., description="Composite student key (enr:<enrollment_no> or name:<normalized_name>)"),
+    key: str = Query(
+        ...,
+        description="URL-encoded composite student key (enr:<enrollment_no> or name:<normalized_name>)",
+    ),
     db: Session = Depends(get_db),
 ) -> StudentDetailResponse:
-    """Return a single student and all associated placement offers ordered latest first."""
-    detail = get_student_detail(db=db, student_id=id)
+    """Return a single student and all associated placement offers ordered by post_date descending."""
+    detail = get_student_detail(db=db, student_key=key)
     if detail is None:
         raise HTTPException(status_code=404, detail="Student not found")
     return detail

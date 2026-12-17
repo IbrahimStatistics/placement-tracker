@@ -11,6 +11,24 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, normalize_postgres_url
 from app.models.placement import Placement
+from app.services.normalization import (
+    normalize_batch,
+    normalize_branch,
+    normalize_enrollment_no,
+)
+
+
+def test_normalize_not_found_and_nullable_fields():
+    # Literal "Not found" (case/whitespace variants) and blanks map to NULL consistently
+    for raw in ("Not found", "  not found  ", "NOT FOUND", "", "   ", None):
+        assert normalize_enrollment_no(raw) is None
+        assert normalize_branch(raw) is None
+        assert normalize_batch(raw) is None
+
+    # Valid values preserve content (including leading zeros in enrollment numbers)
+    assert normalize_enrollment_no(" 00119051723 ") == "00119051723"
+    assert normalize_branch("  AI-ML  ") == "AI-ML"
+    assert normalize_batch(" 2023-27 ") == "2023-27"
 
 
 def test_normalize_postgres_url():

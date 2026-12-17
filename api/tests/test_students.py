@@ -1,4 +1,4 @@
-"""Tests for GET /api/students and GET /api/students/{id}."""
+"""Tests for GET /api/students and GET /api/student."""
 
 from __future__ import annotations
 
@@ -244,8 +244,8 @@ def test_student_detail_endpoint(db_session, make_client):
     _seed_grouping_fixture(db_session)
     client = make_client()
 
-    # 1. Enrolled student with multiple offers
-    enrolled_res = client.get("/api/students/enr:00119051723")
+    # 1. Enrolled student with multiple offers via URL-encoded composite key
+    enrolled_res = client.get("/api/student?key=enr%3A00119051723")
     assert enrolled_res.status_code == 200
     enrolled = enrolled_res.json()
     assert enrolled["student_key"] == "enr:00119051723"
@@ -260,7 +260,7 @@ def test_student_detail_endpoint(db_session, make_client):
     assert enrolled["offers"][1]["comp_min_lpa"] == 8.45
 
     # 2. Student without enrollment number & multiple offers (URL-encoded space)
-    fallback_res = client.get("/api/students/name:john%20doe")
+    fallback_res = client.get("/api/student?key=name%3Ajohn%20doe")
     assert fallback_res.status_code == 200
     fallback = fallback_res.json()
     assert fallback["student_key"] == "name:john doe"
@@ -271,20 +271,25 @@ def test_student_detail_endpoint(db_session, make_client):
     assert fallback["offers"][0]["comp_min_lpa"] == 3.0
 
     # 3. Case-insensitive and whitespace-normalized fallback matching
-    noisy_res = client.get("/api/students/name:%20%20JOHN%20DOE%20%20")
+    noisy_res = client.get("/api/student?key=name%3A%20%20JOHN%20DOE%20%20")
     assert noisy_res.status_code == 200
     assert noisy_res.json()["student_key"] == "name:john doe"
     assert noisy_res.json()["total_offers"] == 2
 
     # 4. Student with single offer
-    single_res = client.get("/api/students/name:jane%20doe")
+    single_res = client.get("/api/student?key=name%3Ajane%20doe")
     assert single_res.status_code == 200
     assert single_res.json()["total_offers"] == 1
     assert single_res.json()["offers"][0]["company"] == "Info Edge"
 
-    # 5. Nonexistent students and invalid keys return 404
-    assert client.get("/api/students/enr:99999999999").status_code == 404
-    assert client.get("/api/students/name:nobody%20here").status_code == 404
-    assert client.get("/api/students/invalid_key").status_code == 404
-    assert client.get("/api/students/enr:").status_code == 404
-    assert client.get("/api/students/name:%20%20").status_code == 404
+    # 5. Nonexistent students and invalid/empty keys return 404; missing key returns 422
+    assert client.get("/api/student?key=enr%3A99999999999").status_code == 404
+    assert client.get("/api/student?key=name%3Anobody%20here").status_code == 404
+    assert client.get("/api/student?key=invalid_key").status_code == 404
+    assert client.get("/api/student?key=enr%3A").status_code == 404
+    assert client.get("/api/student?key=name%3A%20%20").status_code == 404
+    assert client.get("/api/student?key=").status_code == 404
+    assert client.get("/api/student").status_code == 422
+
+    # 6. Legacy path-parameter route is no longer mounted
+    assert client.get("/api/students/enr:00119051723").status_code == 404

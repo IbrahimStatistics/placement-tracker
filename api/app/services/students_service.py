@@ -202,9 +202,9 @@ def list_students(
     )
 
 
-def get_student_detail(db: Session, student_id: str) -> StudentDetailResponse | None:
+def get_student_detail(db: Session, student_key: str) -> StudentDetailResponse | None:
     """Return a single student's summary and all placement offers using the composite key."""
-    parsed = parse_student_key(student_id)
+    parsed = parse_student_key(student_key)
     if parsed is None:
         return None
 

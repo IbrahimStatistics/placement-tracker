@@ -12,7 +12,7 @@ placement-tracker/
 │   ├── app/
 │   │   ├── core/                # Environment settings, URL normalization, error handlers
 │   │   ├── models/              # SQLAlchemy ORM models (placements)
-│   │   ├── routers/             # HTTP route handlers (/health, /api/meta, /api/stats, /api/students, /api/students/{id})
+│   │   ├── routers/             # HTTP route handlers (/health, /api/meta, /api/stats, /api/students, /api/student)
 │   │   ├── schemas/             # Pydantic v2 request/response contracts
 │   │   ├── services/            # Business logic, student identity, compensation parser, and queries
 │   │   ├── database.py          # Synchronous SQLAlchemy engine & session dependency
@@ -45,7 +45,7 @@ Because some placement records lack an enrollment number (`enrollment_no IS NULL
 - When `enrollment_no` is **`NULL`**: `name:<trimmed_lowercase_name>` (e.g. `name:john doe`, equivalent to `name:{name.strip().lower()}` in Python and `'name:' || lower(btrim(name))` in PostgreSQL).
 
 How this applies across the API:
-- **Students without enrollment numbers:** Records with `enrollment_no IS NULL` whose trimmed, lowercased names match are grouped as the same student across `GET /api/students`, `GET /api/stats`, and `GET /api/students/{id}`.
+- **Students without enrollment numbers:** Records with `enrollment_no IS NULL` whose trimmed, lowercased names match are grouped as the same student across `GET /api/students`, `GET /api/stats`, and `GET /api/student`.
 - **`total_offers`:** Counts individual placement rows.
 - **`total_placed_students`:** Counts `DISTINCT student_key` across all matching placement records (so students without enrollment numbers are included rather than silently dropped).
 - **`students_with_multiple_offers`:** Counts distinct `student_key` groups having more than one matching placement record.
@@ -72,10 +72,10 @@ The `placements` table stores four nullable compensation columns:
 - **Range policy:** For annual ranges, `average_package` and `median_package` use the range midpoint `(comp_min_lpa + comp_max_lpa) / 2` (calculated in SQL via `AVG` and `PERCENTILE_CONT(0.5)`), while `highest_package` uses the upper bound `MAX(comp_max_lpa)` so the top end of a reported annual band is preserved.
 - **Official roster size (`ROSTER_SIZES_JSON`):** Supplied via environment JSON keyed by graduation batch (e.g. `{"2023-27": 240}`). Placement share returns unavailable (`null` / `placement_share_available: false`) when a batch has no configured roster size, when unfiltered batches include an unconfigured batch, or when filtering by `branch` (since rosters are batch-level).
 
-### Student Detail Endpoint (`GET /api/students/{id}`)
-- Accepts the composite `student_key` exposed by `GET /api/students` (`enr:<enrollment_no>` or `name:<normalized_name>`), URL-encoded when needed (e.g. `/api/students/name:john%20doe`).
-- `name:` lookups are case-insensitive and whitespace-trimmed (e.g. `/api/students/name:%20%20JOHN%20DOE%20%20` resolves to `name:john doe`).
-- Returns the student profile (`student_key`, `enrollment_no`, `name`, `branch`, `batch`, `total_offers`) and every associated placement offer ordered deterministically (`post_date DESC NULLS LAST, id DESC`), or HTTP `404` if no matching student exists.
+### Student Detail Endpoint (`GET /api/student?key=<composite key>`)
+- Accepts the URL-encoded composite `student_key` exposed by `GET /api/students` (`enr:<enrollment_no>` or `name:<normalized_name>`) via the `key` query parameter (e.g. `/api/student?key=name%3Ajohn%20doe`).
+- `name:` lookups are case-insensitive and whitespace-trimmed (e.g. `/api/student?key=name%3A%20%20JOHN%20DOE%20%20` resolves to `name:john doe`).
+- Returns the student profile (`student_key`, `enrollment_no`, `name`, `branch`, `batch`, `total_offers`) and every associated placement offer ordered by `post_date` descending (`post_date DESC NULLS LAST, id DESC`), or HTTP `404` if no matching student exists.
 
 ### Inspected Source Workbook Mapping (`USARD Placements Import FINAL 17 Dec 2026.xlsx`)
 Inspection of the 10-column `Placed students` worksheet (295 data rows) mapped the source columns as follows:
@@ -84,8 +84,8 @@ Inspection of the 10-column `Placed students` worksheet (295 data rows) mapped t
 |---|---|---|---|
 | A | `Enrollment No` | `enrollment_no` | 11-digit strings with leading zeros; 31 rows contain `'Not found'` (mapped to `NULL`, grouped via `name:` fallback) |
 | B | `Name` | `name` | Non-empty student names; minor casing/whitespace/spelling variations observed |
-| C | `Branch` | `branch` | `AI-ML`, `IIoT`, `AI-DS`, `A&R`, plus 5 rows `'Not found'` (`NULL`) |
-| D | `Batch` | `batch` | `2021-25`, `2022-26`, `2023-27`, plus 1 row `'Not found'` (`NULL`) |
+| C | `Branch` | `branch` | `AI-ML`, `IIoT`, `AI-DS`, `A&R`, plus 5 rows `'Not found'` (`NULL` via `normalize_branch`, same rule as `Enrollment No`) |
+| D | `Batch` | `batch` | `2021-25`, `2022-26`, `2023-27`, plus 1 row `'Not found'` (`NULL` via `normalize_batch`, same rule as `Enrollment No`) |
 | E | `Company` | `company` | 54 distinct company names |
 | F | `Role` | `role` | 51 role names plus 75 rows `'Not stated'` (`NULL`) |
 | G | `Expected Compensation` | `compensation_raw`, `comp_min_lpa`, `comp_max_lpa`, `comp_period` | Single LPA (`'8 LPA'`), LPA ranges (`'4.25 - 5.75 LPA'`), monthly stipends (`'25K / month'`, `'3K - 21K / month'`), and 53 `'Not found'` |
