@@ -1,0 +1,5 @@
+# Do not rewrite /api requests to index.html; production API runs independently on Render via VITE_API_BASE_URL.
+/api/*  /api/:splat  404
+
+# Single-page application fallback so direct navigation and hard refreshes resolve via React Router.
+/*      /index.html  200

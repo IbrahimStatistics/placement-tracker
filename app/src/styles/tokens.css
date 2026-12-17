@@ -1,0 +1,98 @@
+:root {
+  color-scheme: dark;
+
+  /* Core dark surfaces */
+  --bg-canvas: #0c0f14;
+  --bg-surface: #131820;
+  --bg-elevated: #1a212c;
+  --bg-input: #0e1319;
+
+  /* Borders */
+  --border-subtle: #252e3d;
+  --border-strong: #374357;
+
+  /* Typography colors */
+  --text-primary: #edf1f7;
+  --text-secondary: #a5b1c2;
+  --text-muted: #768396;
+
+  /* Semantic accents */
+  --accent: #4d8dff;
+  --accent-hover: #699eff;
+  --accent-surface: rgba(77, 141, 255, 0.14);
+
+  --success: #34c77b;
+  --success-surface: rgba(52, 199, 123, 0.12);
+  --warning: #eab308;
+  --warning-surface: rgba(234, 179, 8, 0.12);
+  --error: #f25f5c;
+  --error-surface: rgba(242, 95, 92, 0.12);
+
+  /* Typography */
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing & radii */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Restraint-first motion tokens */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-panel: 180ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
