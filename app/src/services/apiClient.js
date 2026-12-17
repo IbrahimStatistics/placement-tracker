@@ -6,12 +6,29 @@
  */
 
 export class ApiError extends Error {
-  constructor(message, status, data = null) {
+  constructor(message, status, data = null, retryAfter = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    this.retryAfter = retryAfter;
   }
+}
+
+function formatErrorDetail(parsed, status) {
+  if (typeof parsed?.detail === 'string' && parsed.detail.trim()) {
+    return parsed.detail;
+  }
+  if (Array.isArray(parsed?.detail) && parsed.detail.length > 0) {
+    return parsed.detail
+      .map((entry) => {
+        const loc = Array.isArray(entry?.loc) ? entry.loc.slice(1).join('.') : '';
+        const msg = entry?.msg || 'Validation error';
+        return loc ? `${loc}: ${msg}` : msg;
+      })
+      .join('; ');
+  }
+  return `Request failed with status ${status}`;
 }
 
 export function getApiBaseUrl(env = import.meta.env) {
@@ -71,8 +88,9 @@ export async function apiRequest(path, options = {}) {
   }
 
   if (!response.ok) {
-    const detail = parsed?.detail || `Request failed with status ${response.status}`;
-    throw new ApiError(detail, response.status, parsed);
+    const detail = formatErrorDetail(parsed, response.status);
+    const retryAfter = response.headers.get('Retry-After');
+    throw new ApiError(detail, response.status, parsed, retryAfter);
   }
 
   return parsed;

@@ -39,13 +39,12 @@ describe('App routing and placeholder pages', () => {
     expect(document.querySelector('a[href="/admin"]')).toBeNull();
   });
 
-  it('renders empty admin workspace at /admin', () => {
+  it('renders admin login gate at /admin', () => {
     renderAt('/admin');
 
     expect(screen.getByRole('heading', { name: 'Admin Workspace' })).toBeInTheDocument();
-    expect(
-      screen.getByText('Empty admin route ready for Execution Checkpoint 2.')
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Administrator Key')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 
   it('renders catch-all 404 page with home link for undefined routes', () => {

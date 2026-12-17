@@ -5,6 +5,7 @@ import { MotionConfig } from 'framer-motion';
 import App from './App.jsx';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/admin.css';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

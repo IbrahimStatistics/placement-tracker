@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,21 @@ from app.core.security import (
     verify_admin_key,
 )
 from app.database import get_db
-from app.schemas.admin import AdminLoginRequest, AdminLoginResponse, ImportResponse
+from app.schemas.admin import (
+    AdminLoginRequest,
+    AdminLoginResponse,
+    AdminPlacementItem,
+    AdminPlacementsListResponse,
+    AdminPlacementSortField,
+    AdminSortDirection,
+    ImportResponse,
+    PlacementUpdateRequest,
+)
+from app.services.admin_placements_service import (
+    delete_placement,
+    list_admin_placements,
+    update_placement,
+)
 from app.services.import_service import (
     MAX_IMPORT_BYTES,
     ImportBadWorkbookError,
@@ -107,3 +121,81 @@ def admin_import_workbook(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ImportTransactionError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.get(
+    "/placements",
+    response_model=AdminPlacementsListResponse,
+    summary="List placement records for admin management",
+)
+def admin_list_placements(
+    limit: int = Query(default=25, ge=1, le=100, description="Page size (1-100)"),
+    offset: int = Query(default=0, ge=0, description="Pagination offset"),
+    q: str | None = Query(
+        default=None,
+        max_length=120,
+        description="Case-insensitive search across name, enrollment_no, company, and role",
+    ),
+    batch: str | None = Query(default=None, max_length=32, description="Filter by batch"),
+    branch: str | None = Query(default=None, max_length=100, description="Filter by branch"),
+    company: str | None = Query(default=None, max_length=200, description="Filter by company"),
+    needs_check: bool | None = Query(default=None, description="Filter by verification flag"),
+    sort: AdminPlacementSortField = Query(
+        default=AdminPlacementSortField.updated_at,
+        description="Whitelisted sort column",
+    ),
+    dir: AdminSortDirection = Query(
+        default=AdminSortDirection.desc,
+        description="Sort direction (asc or desc)",
+    ),
+    _admin: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminPlacementsListResponse:
+    """Return one server-side filtered, sorted, and paginated slice of placements."""
+    return list_admin_placements(
+        db=db,
+        limit=limit,
+        offset=offset,
+        q=q,
+        batch=batch,
+        branch=branch,
+        company=company,
+        needs_check=needs_check,
+        sort=sort,
+        direction=dir,
+    )
+
+
+@router.patch(
+    "/placements/{id}",
+    response_model=AdminPlacementItem,
+    summary="Partially update an existing placement record",
+)
+def admin_patch_placement(
+    payload: PlacementUpdateRequest,
+    id: int = Path(..., ge=1, description="Placement record ID"),
+    _admin: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminPlacementItem:
+    """Update editable fields, recomputing parsed compensation when compensation_raw changes."""
+    updated = update_placement(db=db, placement_id=id, payload=payload)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Placement not found")
+    return updated
+
+
+@router.delete(
+    "/placements/{id}",
+    status_code=204,
+    summary="Permanently delete a placement record",
+)
+def admin_delete_placement(
+    id: int = Path(..., ge=1, description="Placement record ID"),
+    _admin: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Hard-delete a placement record by ID."""
+    deleted = delete_placement(db=db, placement_id=id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Placement not found")
+    return Response(status_code=204)

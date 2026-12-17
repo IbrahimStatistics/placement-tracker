@@ -3,12 +3,17 @@
 from app.schemas.admin import (
     AdminLoginRequest,
     AdminLoginResponse,
+    AdminPlacementItem,
+    AdminPlacementsListResponse,
+    AdminPlacementSortField,
+    AdminSortDirection,
     ImportBatchCount,
     ImportBranchCount,
     ImportDuplicateEntry,
     ImportIssue,
     ImportPreviewRow,
     ImportResponse,
+    PlacementUpdateRequest,
 )
 from app.schemas.placement import (
     CompanySummary,
@@ -27,6 +32,10 @@ from app.schemas.placement import (
 __all__ = [
     "AdminLoginRequest",
     "AdminLoginResponse",
+    "AdminPlacementItem",
+    "AdminPlacementSortField",
+    "AdminPlacementsListResponse",
+    "AdminSortDirection",
     "CompanySummary",
     "HealthResponse",
     "ImportBatchCount",
@@ -37,6 +46,7 @@ __all__ = [
     "ImportResponse",
     "MetaResponse",
     "PlacementOfferItem",
+    "PlacementUpdateRequest",
     "RecentPlacementItem",
     "SortDirection",
     "SortField",
