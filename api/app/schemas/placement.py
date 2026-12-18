@@ -172,8 +172,8 @@ class BatchSummary(BaseModel):
     """Per-batch placement summary with reused roster-size and placement-share logic."""
 
     batch: str | None
-    offers_count: int
-    students_count: int
+    offers: int
+    students: int
     roster_size: int | None
     placement_share_percentage: float | None
     placement_share_available: bool

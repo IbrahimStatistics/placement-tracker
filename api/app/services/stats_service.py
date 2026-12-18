@@ -61,12 +61,17 @@ def resolve_roster_and_share(
     branch: str | None,
     *,
     allow_unfiltered_sum: bool = True,
+    expose_batch_roster_on_branch: bool = False,
 ) -> tuple[int | None, float | None, bool]:
     """Compute roster size, rounded placement share percentage, and availability flag."""
     if batch is None and not allow_unfiltered_sum:
         roster_size = None
     else:
         roster_size = _resolve_roster_size(db, roster_sizes, batch, branch)
+
+    if branch is not None and expose_batch_roster_on_branch:
+        configured_roster = roster_sizes.get(batch) if batch is not None else None
+        return configured_roster, None, False
 
     if roster_size is not None and roster_size > 0:
         return roster_size, round((total_placed_students / roster_size) * 100.0, 2), True

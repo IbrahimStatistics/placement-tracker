@@ -28,8 +28,8 @@ def get_batches(
     rows = db.execute(
         select(
             Placement.batch,
-            func.count(Placement.id).label("offers_count"),
-            func.count(func.distinct(student_key_expr)).label("students_count"),
+            func.count(Placement.id).label("offers"),
+            func.count(func.distinct(student_key_expr)).label("students"),
         )
         .where(*filters)
         .group_by(Placement.batch)
@@ -38,7 +38,7 @@ def get_batches(
 
     items: list[BatchSummary] = []
     for row in rows:
-        students_count = int(row.students_count or 0)
+        students_count = int(row.students or 0)
         roster_size, share_pct, share_available = resolve_roster_and_share(
             db,
             roster_sizes,
@@ -46,12 +46,13 @@ def get_batches(
             row.batch,
             clean_branch,
             allow_unfiltered_sum=False,
+            expose_batch_roster_on_branch=True,
         )
         items.append(
             BatchSummary(
                 batch=row.batch,
-                offers_count=int(row.offers_count or 0),
-                students_count=students_count,
+                offers=int(row.offers or 0),
+                students=students_count,
                 roster_size=roster_size,
                 placement_share_percentage=share_pct,
                 placement_share_available=share_available,

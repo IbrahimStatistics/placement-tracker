@@ -254,8 +254,8 @@ export default function OverviewPage() {
                         </span>
                       </div>
                       <div className="pub-card-stats">
-                        <span className="pub-num">Offers: {row.offers_count}</span>
-                        <span className="pub-num">Students: {row.students_count}</span>
+                        <span className="pub-num">Offers: {row.offers}</span>
+                        <span className="pub-num">Students: {row.students}</span>
                       </div>
                     </article>
                   ))}
@@ -277,8 +277,8 @@ export default function OverviewPage() {
                           <td>
                             {row.batch ?? <span className="pub-muted">Unspecified</span>}
                           </td>
-                          <td className="pub-num">{row.offers_count}</td>
-                          <td className="pub-num">{row.students_count}</td>
+                          <td className="pub-num">{row.offers}</td>
+                          <td className="pub-num">{row.students}</td>
                           <td className="pub-num">
                             {row.placement_share_available &&
                             row.placement_share_percentage !== null ? (

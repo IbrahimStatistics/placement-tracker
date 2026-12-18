@@ -110,8 +110,8 @@ def test_batches_counts_identity_ordering_and_roster_share_consistency(
     batch_2023 = items[0]
     assert batch_2023 == {
         "batch": "2023-27",
-        "offers_count": 3,
-        "students_count": 2,
+        "offers": 3,
+        "students": 2,
         "roster_size": 200,
         "placement_share_percentage": 1.0,
         "placement_share_available": True,
@@ -126,8 +126,8 @@ def test_batches_counts_identity_ordering_and_roster_share_consistency(
     batch_2022 = items[1]
     assert batch_2022 == {
         "batch": "2022-26",
-        "offers_count": 2,
-        "students_count": 1,
+        "offers": 2,
+        "students": 1,
         "roster_size": None,
         "placement_share_percentage": None,
         "placement_share_available": False,
@@ -136,8 +136,8 @@ def test_batches_counts_identity_ordering_and_roster_share_consistency(
     batch_null = items[2]
     assert batch_null == {
         "batch": None,
-        "offers_count": 2,
-        "students_count": 2,
+        "offers": 2,
+        "students": 2,
         "roster_size": None,
         "placement_share_percentage": None,
         "placement_share_available": False,
@@ -148,21 +148,22 @@ def test_batches_branch_filter_and_missing_roster_config(db_session, make_client
     _seed_batches_fixture(db_session)
     client = make_client(roster_sizes_json='{"2023-27": 200, "2022-26": 180}')
 
-    # Branch filter scopes offers/students and marks placement share unavailable cleanly
+    # Branch filter scopes offers/students, keeps configured batch roster_size, and sets share unavailable
     res = client.get("/api/batches?branch=AI-DS")
     assert res.status_code == 200
     items = res.json()["items"]
     assert [row["batch"] for row in items] == ["2023-27", None]
     assert items[0] == {
         "batch": "2023-27",
-        "offers_count": 2,
-        "students_count": 1,
-        "roster_size": None,
+        "offers": 2,
+        "students": 1,
+        "roster_size": 200,
         "placement_share_percentage": None,
         "placement_share_available": False,
     }
-    assert items[1]["offers_count"] == 1
-    assert items[1]["students_count"] == 1
+    assert items[1]["offers"] == 1
+    assert items[1]["students"] == 1
+    assert items[1]["roster_size"] is None
     assert items[1]["placement_share_available"] is False
 
     # Missing roster configuration completely
