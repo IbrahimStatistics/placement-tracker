@@ -17,25 +17,58 @@ describe('App routing and placeholder pages', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders placeholder home page at / and checks /api/meta', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          batches: ['2023-27'],
-          branches: ['AI-ML'],
-          companies: ['SampleCloud'],
-          offer_types: ['Full-Time'],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
-    );
+  it('renders public Overview page at / with shared header and no /admin link', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      const target = String(url);
+      if (target.includes('/api/meta')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              batches: ['2023-27'],
+              branches: ['AI-ML'],
+              companies: ['SampleCloud'],
+              offer_types: ['Full-Time'],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+      }
+      if (target.includes('/api/batches')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ items: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            total_offers: 12,
+            total_placed_students: 10,
+            total_companies: 4,
+            students_with_multiple_offers: 2,
+            roster_size: null,
+            placement_share_percentage: null,
+            placement_share_available: false,
+            verified_compensation_count: 0,
+            average_package: null,
+            median_package: null,
+            highest_package: null,
+            compensation_unit: 'LPA',
+            by_company: [],
+            recent_placements: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+    });
 
     renderAt('/');
 
-    expect(screen.getByRole('heading', { name: 'College Placement Tracker' })).toBeInTheDocument();
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      '/api/meta OK (1 batches, 1 branches, 1 companies)'
-    );
+    expect(screen.getByText('College Placement Tracker')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Placement Overview' })).toBeInTheDocument();
+    expect(await screen.findByText('10')).toBeInTheDocument();
     expect(document.querySelector('a[href="/admin"]')).toBeNull();
   });
 

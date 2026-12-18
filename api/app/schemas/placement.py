@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -21,6 +22,15 @@ SortField = Literal[
     "offer_count",
 ]
 SortDirection = Literal["asc", "desc"]
+
+
+class CompanySortField(str, Enum):
+    """Whitelisted sort keys for GET /api/companies."""
+
+    company = "company"
+    offers_count = "offers_count"
+    students_count = "students_count"
+    latest_post_date = "latest_post_date"
 
 
 class HealthResponse(BaseModel):
@@ -156,3 +166,40 @@ class StudentDetailResponse(BaseModel):
     batch: str | None
     total_offers: int
     offers: list[PlacementOfferItem]
+
+
+class BatchSummary(BaseModel):
+    """Per-batch placement summary with reused roster-size and placement-share logic."""
+
+    batch: str | None
+    offers_count: int
+    students_count: int
+    roster_size: int | None
+    placement_share_percentage: float | None
+    placement_share_available: bool
+
+
+class BatchesListResponse(BaseModel):
+    """Batch breakdown returned by GET /api/batches."""
+
+    items: list[BatchSummary]
+
+
+class CompanyListItem(BaseModel):
+    """Paginated recruiting company aggregate summary."""
+
+    company: str
+    offers_count: int
+    students_count: int
+    roles_count: int
+    latest_post_date: date | None
+    batches: list[str]
+
+
+class CompaniesListResponse(BaseModel):
+    """Server-side paginated list returned by GET /api/companies."""
+
+    items: list[CompanyListItem]
+    total: int
+    limit: int
+    offset: int

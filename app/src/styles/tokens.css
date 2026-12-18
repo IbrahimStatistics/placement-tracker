@@ -28,9 +28,16 @@
   --error: #f25f5c;
   --error-surface: rgba(242, 95, 92, 0.12);
 
+  /* Semantic surfaces & row interactions */
+  --bg-row-hover: rgba(77, 141, 255, 0.06);
+
   /* Typography */
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-body-public: 15px;
+  --text-input-mobile: 16px;
+  --touch-target-min: 44px;
+  --public-max-width: 1180px;
 
   /* Spacing & radii */
   --space-1: 4px;

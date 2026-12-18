@@ -53,6 +53,26 @@ def _resolve_roster_size(
     return None
 
 
+def resolve_roster_and_share(
+    db: Session,
+    roster_sizes: dict[str, int],
+    total_placed_students: int,
+    batch: str | None,
+    branch: str | None,
+    *,
+    allow_unfiltered_sum: bool = True,
+) -> tuple[int | None, float | None, bool]:
+    """Compute roster size, rounded placement share percentage, and availability flag."""
+    if batch is None and not allow_unfiltered_sum:
+        roster_size = None
+    else:
+        roster_size = _resolve_roster_size(db, roster_sizes, batch, branch)
+
+    if roster_size is not None and roster_size > 0:
+        return roster_size, round((total_placed_students / roster_size) * 100.0, 2), True
+    return roster_size, None, False
+
+
 def get_stats(
     db: Session,
     roster_sizes: dict[str, int],
@@ -119,13 +139,9 @@ def get_stats(
     median_package = round(float(pkg_row.median_pkg), 2) if pkg_row.median_pkg is not None else None
     highest_package = round(float(pkg_row.max_pkg), 2) if pkg_row.max_pkg is not None else None
 
-    roster_size = _resolve_roster_size(db, roster_sizes, clean_batch, clean_branch)
-    if roster_size is not None and roster_size > 0:
-        placement_share_available = True
-        placement_share_percentage = round((total_placed_students / roster_size) * 100.0, 2)
-    else:
-        placement_share_available = False
-        placement_share_percentage = None
+    roster_size, placement_share_percentage, placement_share_available = resolve_roster_and_share(
+        db, roster_sizes, total_placed_students, clean_batch, clean_branch
+    )
 
     # Company breakdown: offers, distinct students (via student_key), distinct roles, latest post_date.
     offers_count_col = func.count(Placement.id).label("offers_count")

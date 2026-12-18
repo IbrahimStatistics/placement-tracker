@@ -16,6 +16,11 @@ from app.schemas.admin import (
     PlacementUpdateRequest,
 )
 from app.schemas.placement import (
+    BatchesListResponse,
+    BatchSummary,
+    CompaniesListResponse,
+    CompanyListItem,
+    CompanySortField,
     CompanySummary,
     HealthResponse,
     MetaResponse,
@@ -36,6 +41,11 @@ __all__ = [
     "AdminPlacementSortField",
     "AdminPlacementsListResponse",
     "AdminSortDirection",
+    "BatchSummary",
+    "BatchesListResponse",
+    "CompaniesListResponse",
+    "CompanyListItem",
+    "CompanySortField",
     "CompanySummary",
     "HealthResponse",
     "ImportBatchCount",
